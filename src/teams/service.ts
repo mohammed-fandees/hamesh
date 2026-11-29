@@ -309,6 +309,17 @@ export function createTeamsService(deps: TeamsServiceDeps) {
     return status();
   }
 
+  /**
+   * "Who am I", and tell whoever has a page open. The answer rewrites the team
+   * index, the people and every team's cache, so it covers anything a single
+   * frame could not have said.
+   */
+  async function refreshAccount(): Promise<void> {
+    peopleChanged = true;
+    await status().catch(() => undefined);
+    deps.shared?.notify?.({ type: 'TEAMS_EVENT', event: 'account' });
+  }
+
   return {
     status,
     perform,
@@ -341,9 +352,21 @@ export function createTeamsService(deps: TeamsServiceDeps) {
         shared.notify?.({ type: 'TEAMS_EVENT', event: 'account' });
         return;
       }
-      peopleChanged = true;
-      await status().catch(() => undefined);
-      shared?.notify?.({ type: 'TEAMS_EVENT', event: 'account' });
+      await refreshAccount();
+    },
+    /**
+     * One team has stopped reaching this device, and the socket it arrived on
+     * is still carrying the others.
+     *
+     * That team's notes go at once rather than waiting for the timer to notice:
+     * somebody removed from a team should not keep seeing its notes on the
+     * pages they open. Then the ordinary "who am I", which rewrites the team
+     * index and the people — more than this one frame knows, and the same thing
+     * the per-team socket did when it was cut off.
+     */
+    async left(teamId: string): Promise<void> {
+      await deps.shared?.sync.forgetTeam(teamId).catch(() => {});
+      await refreshAccount();
     },
     /**
      * The server says this device is signed out. Nothing local is kept: the

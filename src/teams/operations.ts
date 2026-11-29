@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import type { TeamsOpName } from './operation-names';
 import {
+  AccountTicketRequest,
+  AccountTicketResponse,
   ChangeRoleRequest,
   ChangesResponseV2,
   CommentResponse,
@@ -362,6 +364,17 @@ function buildOperations() {
       params: RealtimeTicketRequest,
       result: RealtimeTicketResponse,
       request: (p) => ({ method: 'POST', path: '/v1/realtime/tickets', body: p }),
+    }),
+
+    /**
+     * The same, for this account's one socket: it names no team, and the server
+     * reads every team the account is in when the ticket is redeemed. So a team
+     * joined between asking and connecting is included, and one left is not.
+     */
+    'realtime.accountTicket': op({
+      params: AccountTicketRequest,
+      result: AccountTicketResponse,
+      request: (p) => ({ method: 'POST', path: '/v1/realtime/tickets?v=2', body: p }),
     }),
 
     'billing.plans': op({

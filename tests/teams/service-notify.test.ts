@@ -15,6 +15,7 @@ const ME = {
 function setup(changed: boolean) {
   const events: TeamsEvent[] = [];
   const syncTeam = vi.fn(async () => ({ rounds: 1, resynced: false, folders: [], changed }));
+  const forgetTeam = vi.fn(async () => {});
   const service = createTeamsService({
     config: CONFIG,
     sessions: memorySessions({ token: 't', expiresAt: Date.now() + 1000 }),
@@ -25,7 +26,7 @@ function setup(changed: boolean) {
       sync: {
         syncTeam,
         reconcile: vi.fn(async () => []),
-        forgetTeam: vi.fn(),
+        forgetTeam,
         snapshot: vi.fn(),
       } as never,
       realtime: { follow: vi.fn(async () => {}), stopAll: vi.fn() } as never,
@@ -35,7 +36,7 @@ function setup(changed: boolean) {
       now: () => 1,
     },
   });
-  return { service, events };
+  return { service, events, forgetTeam };
 }
 
 describe('telling Hamesh’s pages something moved on', () => {
@@ -55,5 +56,24 @@ describe('telling Hamesh’s pages something moved on', () => {
     const { service, events } = setup(false);
     await service.accountChanged();
     expect(events).toEqual([{ type: 'TEAMS_EVENT', event: 'account' }]);
+  });
+});
+
+describe('losing one team while the socket keeps the others', () => {
+  it('forgets that team’s notes at once, and asks who this account is now', async () => {
+    const { service, events, forgetTeam } = setup(false);
+    await service.left(TEAM);
+    // The notes go first: somebody removed from a team should not keep seeing
+    // them on the next page they open.
+    expect(forgetTeam).toHaveBeenCalledWith(TEAM);
+    // And then the ordinary answer, which rewrites the team index and the
+    // people — more than the frame could say.
+    expect(events).toEqual([{ type: 'TEAMS_EVENT', event: 'account' }]);
+  });
+
+  it('forgets only the team it was told about', async () => {
+    const { service, forgetTeam } = setup(false);
+    await service.left(TEAM);
+    expect(forgetTeam.mock.calls).toEqual([[TEAM]]);
   });
 });
