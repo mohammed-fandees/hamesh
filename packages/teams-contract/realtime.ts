@@ -21,6 +21,25 @@ export const RealtimeTicketResponse = z.strictObject({
 });
 export type RealtimeTicketResponse = z.infer<typeof RealtimeTicketResponse>;
 
+/**
+ * POST /v1/realtime/tickets?v=2 — a ticket for the account's single socket.
+ *
+ * It names no team on purpose: the socket hears every team the account is in,
+ * as the server reads them when the ticket is redeemed. An empty body rather
+ * than no body, so a request that still carries a `teamId` is refused instead
+ * of silently answering an account ticket to a caller asking for a team's.
+ */
+export const AccountTicketRequest = z.strictObject({});
+export type AccountTicketRequest = z.infer<typeof AccountTicketRequest>;
+
+export const AccountTicketResponse = z.strictObject({
+  ticket: z.string(),
+  /** Absolute wss:// URL to open, ticket already included. */
+  url: z.string(),
+  expiresAt: z.number().int(),
+});
+export type AccountTicketResponse = z.infer<typeof AccountTicketResponse>;
+
 /** Why the server ended a connection's authorization. */
 export const REVOKE_REASONS = [
   'removed',
@@ -30,6 +49,17 @@ export const REVOKE_REASONS = [
   'signed_out',
 ] as const;
 export type RevokeReason = (typeof REVOKE_REASONS)[number];
+
+/**
+ * Why one team stopped reaching a socket that stays open — only on an account
+ * socket, where losing a team is not losing the connection.
+ *
+ * A strict subset of the reasons above: `expired` is the lease running out and
+ * `signed_out` is the account going, and neither leaves teams to keep
+ * listening to, so neither can mean "one team".
+ */
+export const LEFT_REASONS = ['removed', 'team_deleted', 'not_entitled'] as const;
+export type LeftReason = (typeof LEFT_REASONS)[number];
 
 /** Close codes the client sees. 4003 = authorization ended; reconnect only after a new ticket. */
 export const CLOSE_REVOKED = 4003;
@@ -62,6 +92,48 @@ export const ServerMessage = z.discriminatedUnion('t', [
   z.strictObject({ t: z.literal('revoked'), reason: z.enum(REVOKE_REASONS) }),
 ]);
 export type ServerMessage = z.infer<typeof ServerMessage>;
+
+/**
+ * Every frame the server may send on an **account** socket: one connection for
+ * the whole account instead of one per team.
+ *
+ * A union of its own rather than extra fields on the one above. Each frame
+ * there is a `strictObject`, so a build already on someone's machine does not
+ * ignore a `teamId` it has never heard of — it rejects the frame. Which version
+ * a socket speaks is settled once, when its ticket is asked for (`?v=2`), and
+ * never repeated on a frame.
+ *
+ * `mentioned` and `revoked` are deliberately identical in both: the mention
+ * inbox belongs to the account and has no team, and a revocation ends the whole
+ * connection either way.
+ */
+export const AccountServerMessage = z.discriminatedUnion('t', [
+  /**
+   * Sent once on connect: every team this socket is authorized to hear, and
+   * where each one stands. One frame, so a device learns in a single message
+   * which teams moved while it was away and which cost it nothing.
+   */
+  z.strictObject({
+    t: z.literal('hello'),
+    teams: z.array(z.strictObject({ id: Ulid, seq: Seq })),
+  }),
+  /** Notes or folders changed in one team; pull `/changes?since=<cursor>`. */
+  z.strictObject({ t: z.literal('changed'), teamId: Ulid, seq: Seq }),
+  /** Membership or roles changed in one team; refetch that team's members. */
+  z.strictObject({ t: z.literal('members'), teamId: Ulid }),
+  /** Comment activity on one note; refetch that note's comments if it is open. */
+  z.strictObject({ t: z.literal('comments'), teamId: Ulid, noteId: Ulid }),
+  /** This account's mention inbox moved. Account-wide, so it names no team. */
+  z.strictObject({ t: z.literal('mentioned') }),
+  /**
+   * One team has stopped reaching this socket, which stays open for the rest.
+   * The socket closes with `revoked` instead when no team is left.
+   */
+  z.strictObject({ t: z.literal('left'), teamId: Ulid, reason: z.enum(LEFT_REASONS) }),
+  /** Access ended for the whole socket; it closes with 4003 right after. */
+  z.strictObject({ t: z.literal('revoked'), reason: z.enum(REVOKE_REASONS) }),
+]);
+export type AccountServerMessage = z.infer<typeof AccountServerMessage>;
 
 /** The only frame a client may send. The server auto-responds "pong". */
 export const CLIENT_PING = 'ping';

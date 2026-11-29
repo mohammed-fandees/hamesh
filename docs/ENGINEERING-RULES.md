@@ -114,6 +114,12 @@ Everything Hamesh draws on a page lives in a shadow root.
   (`MeResponseV2`, `ChangesResponseV2`, `PlansResponseV3`), have the server send
   it only to a request that asked with `?v=2`, and leave the old shape answering
   exactly as it did. The test for the new schema says what the old one refuses.
+- **A socket frame is an answer too.** The same rule covers `ServerMessage`: a
+  shipped build rejects a frame carrying a field it does not know. A frame union
+  cannot be derived from the one before it, so it gets a union of its own
+  (`AccountServerMessage`), and which one a socket speaks is settled once, when
+  its ticket is asked for — never per frame. The test says which frames the two
+  unions refuse from each other.
 - **A server migration ships with its rollback** (`migrations/rollback/`). After
   switching to a branch with a new migration, run `pnpm db:migrate:local`.
   A `500` on an endpoint that reads a new column almost always means this
