@@ -176,6 +176,32 @@ describe('one socket for the account', () => {
     expect(sockets).toHaveLength(0);
   });
 
+  it('connects once a team turns up, having had none to begin with', async () => {
+    // The ordinary first run: signed in, no team yet, then one is made. Having
+    // nothing to hear is not the server refusing this account, so it must not
+    // stand the connection down the way a revocation does.
+    const { realtime, sockets } = setup();
+    await realtime.follow([]);
+    await realtime.follow([TEAM]);
+    expect(sockets).toHaveLength(1);
+    sockets[0].emit('open');
+    sockets[0].frame(hello([TEAM, 0]));
+    expect(realtime.connected()).toEqual([TEAM]);
+  });
+
+  it('comes back after the last team goes and another arrives', async () => {
+    const { realtime, sockets } = setup();
+    await realtime.follow([TEAM]);
+    sockets[0].emit('open');
+    sockets[0].frame(hello([TEAM, 1]));
+
+    await realtime.follow([]);
+    expect(sockets[0].closed).toBe(1000);
+
+    await realtime.follow([OTHER]);
+    expect(sockets).toHaveLength(2);
+  });
+
   it('learns where every team stands from one frame', async () => {
     const { realtime, sockets, onChanged } = setup();
     await realtime.follow([TEAM, OTHER]);
