@@ -90,6 +90,39 @@ describe('every poke on an account socket', () => {
   });
 });
 
+describe('a team that reaches this socket from now on', () => {
+  it('names the team and where it stands, so the client can pull at once', () => {
+    const joined = AccountServerMessage.parse({ t: 'joined', teamId: TEAM, seq: 4 });
+    expect(joined.t === 'joined' && [joined.teamId, joined.seq]).toEqual([TEAM, 4]);
+  });
+
+  it('is refused without a sequence, so a reader never has to guess', () => {
+    expect(AccountServerMessage.safeParse({ t: 'joined', teamId: TEAM }).success).toBe(false);
+    expect(AccountServerMessage.safeParse({ t: 'joined', seq: 4 }).success).toBe(false);
+  });
+
+  it('counts from zero, like every other sequence here', () => {
+    expect(AccountServerMessage.safeParse({ t: 'joined', teamId: TEAM, seq: 0 }).success).toBe(
+      true,
+    );
+    expect(AccountServerMessage.safeParse({ t: 'joined', teamId: TEAM, seq: -1 }).success).toBe(
+      false,
+    );
+  });
+
+  it('is the mirror of losing one: the same shape, the other direction', () => {
+    // A team dropped by `left` and given back by `joined` leaves the socket
+    // where it started, which is what makes an entitlement coming back work
+    // without a new ticket.
+    const gone = AccountServerMessage.parse({ t: 'left', teamId: TEAM, reason: 'not_entitled' });
+    const back = AccountServerMessage.parse({ t: 'joined', teamId: TEAM, seq: 9 });
+    expect([gone.t === 'left' && gone.teamId, back.t === 'joined' && back.teamId]).toEqual([
+      TEAM,
+      TEAM,
+    ]);
+  });
+});
+
 describe('losing one team while the socket stays open', () => {
   it('names the team and why it went', () => {
     const left = AccountServerMessage.parse({ t: 'left', teamId: TEAM, reason: 'removed' });
@@ -125,6 +158,7 @@ describe('keeping the two unions apart', () => {
     { t: 'members', teamId: TEAM },
     { t: 'comments', teamId: TEAM, noteId: NOTE },
     { t: 'left', teamId: TEAM, reason: 'removed' },
+    { t: 'joined', teamId: TEAM, seq: 1 },
   ];
 
   it('refuses every team-naming frame on the union shipped builds parse', () => {

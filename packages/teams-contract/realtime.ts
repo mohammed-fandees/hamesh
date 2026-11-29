@@ -126,6 +126,21 @@ export const AccountServerMessage = z.discriminatedUnion('t', [
   /** This account's mention inbox moved. Account-wide, so it names no team. */
   z.strictObject({ t: z.literal('mentioned') }),
   /**
+   * This team reaches this socket from now on, and here is where it stands.
+   *
+   * Two things cause it: the account was added to the team, and a team whose
+   * owner's access had lapsed becoming live again — the socket had dropped it
+   * with `left`, and this is the same thing in reverse. Either way the client
+   * starts hearing it without a new ticket.
+   *
+   * It is what lets the timer slow down. "Who am I" every five minutes exists
+   * because a team joined on another device reaches a device no other way; this
+   * is that way. The timer cannot go altogether: an account whose teams have
+   * all lapsed holds no socket at all, and only a timer can tell it access came
+   * back.
+   */
+  z.strictObject({ t: z.literal('joined'), teamId: Ulid, seq: Seq }),
+  /**
    * One team has stopped reaching this socket, which stays open for the rest.
    * The socket closes with `revoked` instead when no team is left.
    */
