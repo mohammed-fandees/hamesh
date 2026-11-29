@@ -37,6 +37,29 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '2.4.0',
+    date: '2026-11-29',
+    title: { en: 'Teams, lighter and quicker', ar: 'فرق أخف وأسرع' },
+    items: [
+      {
+        en: 'Hamesh now keeps one live connection for your account instead of one for every team. Teams feel lighter whether you are in three of them or thirty, and your notes arrive just as quickly.',
+        ar: 'يفتح هامش اتصالًا واحدًا لحسابك بدل اتصال لكل فريق. أصبحت الفرق أخف سواء كنت في ثلاثة أو ثلاثين، وتصلك الملاحظات بالسرعة نفسها.',
+      },
+      {
+        en: 'A team you have just made starts bringing you its notes straight away, instead of waiting for the next check.',
+        ar: 'الفريق الذي أنشأته الآن يبدأ في جلب ملاحظاته فورًا، بدل انتظار المراجعة التالية.',
+      },
+      {
+        en: 'When you leave a team or are removed from one, its notes leave this device at once, and your other teams carry on uninterrupted.',
+        ar: 'حين تترك فريقًا أو تُرفع منه، تخرج ملاحظاته من هذا الجهاز فورًا، وتكمل بقية فرقك بلا انقطاع.',
+      },
+      {
+        en: 'We fixed a problem that could stop team updates from arriving at all if you signed in before you had any team.',
+        ar: 'أصلحنا مشكلة كانت تمنع وصول تحديثات الفرق نهائيًا إن سجّلت دخولك قبل أن يكون لديك أي فريق.',
+      },
+    ],
+  },
+  {
     version: '2.3.2',
     date: '2026-11-27',
     title: { en: 'Improvements and fixes', ar: 'تحسينات وإصلاحات' },

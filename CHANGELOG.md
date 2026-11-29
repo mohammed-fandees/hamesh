@@ -6,6 +6,59 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.4.0] — 2026-11-29
+
+A Teams-build release: everything here is behind `WXT_TEAMS_API_ORIGIN`, so the store package's
+behaviour is unchanged from 2.3.2. **Needs the matching `hamesh-api` deployed first** — a build
+that asks for `?v=2` of an API without it gets a 400 and opens no socket at all.
+
+### Changed
+
+- **One realtime connection for the account, not one per team.** Every socket's authorization
+  lease rotates, and every rotation cost a ticket request, so a reader was charged for being in
+  teams: twelve requests an hour for three teams, forty for ten. One connection makes it four
+  however many teams there are. The ticket names no team; the server reads the account's teams
+  when it is redeemed, and the first frame carries them all with where each one stands, so one
+  message settles which teams moved while the socket was down. Measured on the load harness: a
+  silent reader in three teams went from 38.9 to 22.4 requests an hour, and ten teams now cost
+  the same as three.
+- **Losing a team is no longer losing the connection.** A `left` frame names one team and the
+  socket keeps the others. That team's notes leave the device at once — somebody removed from a
+  team should not keep seeing its notes — and the ordinary "who am I" then rewrites the index and
+  the people. `revoked` still means the whole connection; the two are deliberately separate
+  frames.
+- **A poke is read before it is paid for.** Both `/v1/me` and `/v1/teams/:id/changes` carry a
+  change counter for a client that asks with `?v=2`, so a team that has not moved costs no
+  request, and the poke a device's own write causes is recognised rather than pulled for twice.
+  The five-minute timer no longer asks `/changes` per team on every wake; it still asks who the
+  account is, because a team joined on another device, an entitlement that ran out and a seat
+  taken away arrive on no socket.
+- **A membership poke gathers its own team.** One role change used to have every member ask who
+  their account is, pull each of their teams and list the members of each of their teams. It
+  names its team now, so it costs one request. A cached person carries the teams they are in, so
+  gathering one team on its own still forgets whoever left it; a directory saved before this is
+  gathered in full once.
+- **Pulls are spread out.** Every member of a team is poked in the same millisecond, so a poke
+  now waits up to 400ms before pulling. A pull that follows this device's own write, or one a
+  page is waiting to read, still never waits.
+
+### Fixed
+
+- **Realtime never opened for an account that signed in before making a team.** The first answer
+  to "who am I" lists no teams, and an empty list was treated as the server having ended this
+  account's authorization — a ten-minute stand-down, refreshed every time the list came back
+  empty. The team made a moment later could not be heard, and nor could any after it. An account
+  with nothing to follow now simply stands idle and starts the moment a team turns up.
+- **A change announced while a pull was running could wait five minutes.** A poke arriving
+  mid-pull took the running promise and left no trace, so what it announced waited for the next
+  poke or the timer. It is remembered now and pulled for exactly once afterwards, however many
+  arrive.
+- **A team the open socket was never granted is heard at once.** The team list from `/v1/me`
+  renews the socket as soon as it names a team the socket's own `hello` did not, instead of
+  waiting for the lease to rotate. The gate that decided this used to compare a list against
+  itself, which is why a device could sit for half an hour knowing nothing about two of its three
+  teams.
+
 ## [2.3.2] — 2026-11-27
 
 ### Changed
