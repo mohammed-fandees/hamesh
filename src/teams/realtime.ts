@@ -302,13 +302,31 @@ export function createRealtime(deps: RealtimeDeps) {
     });
   }
 
-  function stop(): void {
-    link.stoppedAt = now();
+  /** Closes the connection and forgets what it was hearing. */
+  function hangUp(): void {
     clearTimers();
     link.socket?.close(1000, 'done');
     link.socket = null;
     link.heard = new Set();
     link.releasing = false;
+  }
+
+  /**
+   * Nothing to hear: no team, so no connection. Deliberately **not** a stand
+   * down — `stoppedAt` is for the server having ended this account's
+   * authorization, and holding no team is the ordinary state of a reader who
+   * has just signed in and not made a team yet. Treating the two the same left
+   * the first team anyone created unreachable for ten minutes.
+   */
+  function idle(): void {
+    hangUp();
+    wanted = [];
+  }
+
+  /** Signed out, or Teams turned off: nothing comes back until told. */
+  function stop(): void {
+    link.stoppedAt = now();
+    hangUp();
     wanted = [];
   }
 
@@ -332,7 +350,7 @@ export function createRealtime(deps: RealtimeDeps) {
     async follow(teamIds: readonly string[]): Promise<void> {
       wanted = [...teamIds];
       if (wanted.length === 0) {
-        stop();
+        idle();
         return;
       }
       if (link.stoppedAt !== null && now() - link.stoppedAt >= COOLOFF_MS) {
