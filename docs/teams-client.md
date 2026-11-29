@@ -314,10 +314,26 @@ page per comment.
 
 ## Realtime: a poke, never the content
 
-`POST /v1/realtime/tickets` returns a single-use, short-lived ticket and the
-`wss://` URL to open. The client checks that URL against its own configured API
-origin — same host, the matching scheme, an `/v1/` path — before connecting to
-it: the server says where, but it does not get to say somewhere else.
+**One socket for the account, not one per team.** Each socket's authorization
+lease rotates every fifteen minutes and each rotation costs one ticket request,
+so a socket per team charged a reader for being in teams: twelve requests an
+hour for three teams, forty for ten, a hundred for twenty-five. One connection
+makes it four, whatever the count.
+
+`POST /v1/realtime/tickets?v=2` with an empty body returns a single-use,
+short-lived ticket and the `wss://` URL to open. It names no team: the server
+reads every team the account is in when the ticket is redeemed, so a team joined
+between asking and connecting is included and one left is not. The client checks
+that URL against its own configured API origin — same host, the matching scheme,
+an `/v1/` path — before connecting to it: the server says where, but it does not
+get to say somewhere else. An account with no team it can hear is refused a
+ticket, and holds no socket.
+
+Every frame names its team, which means they are a union of their own
+(`AccountServerMessage`) rather than the shipped one with a field added — a
+build already installed rejects a frame carrying a `teamId` it has never heard
+of instead of ignoring it. Which union a socket speaks is settled once, when its
+ticket is asked for.
 
 A frame carries only a sequence number or an id, never note text, a name, an
 email or a URL, and every frame is parsed against the contract's own schema;
@@ -338,6 +354,25 @@ names, or named until it was edited or deleted, and the worker passes it on as a
 a socket that was down cannot say what it missed.
 `runtime.sendMessage` reaches the extension's own pages and never a content
 script, and it rejects when no page is open, which is the ordinary case.
+
+The first frame is `hello`, and it carries **every** team with where each one
+stands. So one message settles which teams moved while the socket was down and
+which cost nothing — there is no pull on connect beyond what those counters ask
+for.
+
+`left` is one team going, not the connection: removed from a team, the team
+deleted, or its owner's entitlement ended. The socket keeps the rest and stays
+open; that team's notes are dropped from this device at once, and then the
+ordinary `GET /v1/me`, which rewrites the team index and the people. `revoked`
+is the whole connection, and the two are deliberately different frames.
+
+Because the server decides what a connection hears when it issues its ticket,
+the list of teams from `/v1/me` does two things on the client and no more: it
+opens the socket if there is not one, and if a team has turned up that the open
+socket was never given, it renews the socket at once rather than waiting up to
+fifteen minutes for the lease to rotate. The socket's own `hello` is what says
+which teams it was granted, so the two lists can be compared instead of assumed
+— which is the mistake described at the end of this section.
 
 The socket is a convenience, never the source of truth. The server ends each
 connection's authorization lease on a timer (`revoked: expired`), which is a

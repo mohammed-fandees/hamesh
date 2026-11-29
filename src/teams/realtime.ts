@@ -1,19 +1,25 @@
 import {
+  AccountServerMessage,
   CLIENT_PING,
   CLOSE_REVOKED,
-  ServerMessage,
+  type LeftReason,
   type RevokeReason,
 } from '@hamesh/teams-contract';
 import type { TeamsConfig } from './config';
 import type { TeamsApi } from './api';
 
 /**
- * The realtime link: one socket per team, carrying pokes only.
+ * The realtime link: one socket for the account, carrying pokes only.
  *
  * A frame never contains note text, a name, an email or a URL — just "something
- * changed, here is the sequence". Everything is then read through the ordinary
- * authorized API (see ./sync.ts), so a socket that lingers for a moment after
- * someone's access ends cannot show them anything.
+ * changed in this team, here is the sequence". Everything is then read through
+ * the ordinary authorized API (see ./sync.ts), so a socket that lingers for a
+ * moment after someone's access ends cannot show them anything.
+ *
+ * One socket, not one per team. Each socket's authorization lease rotates every
+ * fifteen minutes and each rotation costs a ticket request, so a socket per team
+ * charged a reader for being in teams: twelve requests an hour for three teams,
+ * forty for ten. This way it is four, whatever the count.
  *
  * The socket is a convenience, never the source of truth: the worker also pulls
  * on its own schedule, so a dropped connection (or a service worker the browser
@@ -48,11 +54,17 @@ export interface RealtimeDeps {
    */
   onMentioned: () => void;
   /**
-   * Access to this team ended. `expired` is an ordinary lease rotation and is
-   * handled here (a fresh ticket, a new socket); every other reason is the
-   * caller's to act on, and nothing reconnects until it says so.
+   * This one team has stopped reaching this socket, which stays open for the
+   * rest. Nothing of the other teams is affected; what this team left behind on
+   * the device is the caller's to drop.
    */
-  onRevoked: (teamId: string, reason: RevokeReason) => void;
+  onLeft: (teamId: string, reason: LeftReason) => void;
+  /**
+   * The whole connection's authorization ended. `expired` is an ordinary lease
+   * rotation and is handled here (a fresh ticket, a new socket); every other
+   * reason is the caller's to act on, and nothing reconnects until it says so.
+   */
+  onRevoked: (reason: RevokeReason) => void;
   setTimeout?: (fn: () => void, ms: number) => number;
   clearTimeout?: (handle: number) => void;
   now?: () => number;
@@ -75,10 +87,10 @@ const RELEASE_DELAY_MS = 250;
  */
 const PING_MS = 20_000;
 /**
- * How long a team is left alone after the server ended its authorization for a
- * reason that is not a lease rotation. Long enough not to hammer a team that is
- * locked or not entitled, short enough that access coming back is picked up
- * without waiting for the browser to restart the worker.
+ * How long the account is left alone after the server ended its authorization
+ * for a reason that is not a lease rotation. Long enough not to hammer a
+ * connection that is locked or not entitled, short enough that access coming
+ * back is picked up without waiting for the browser to restart the worker.
  */
 const COOLOFF_MS = 10 * 60_000;
 
@@ -109,54 +121,57 @@ interface Link {
   attempt: number;
   reconnect: number | null;
   ping: number | null;
-  /** When something other than a lease ending stopped this team; null if not. */
+  /** When something other than a lease ending stopped this account; null if not. */
   stoppedAt: number | null;
   /**
    * Set when the server ended this connection's authorization lease, which it
-   * does on a timer. The close that follows reconnects instead of standing down.
+   * does on a timer, or when a team has turned up that this socket was not
+   * given. Either way the close that follows reconnects instead of standing
+   * down.
    */
   releasing: boolean;
+  /**
+   * The teams this socket was actually authorized to hear, as its own `hello`
+   * said. What the server granted, not what this device believes it is in — the
+   * difference between the two is what says a socket needs renewing.
+   */
+  heard: Set<string>;
 }
 
 export function createRealtime(deps: RealtimeDeps) {
   const later = deps.setTimeout ?? ((fn, ms) => setTimeout(fn, ms) as unknown as number);
   const cancel = deps.clearTimeout ?? ((handle) => clearTimeout(handle));
   const now = deps.now ?? Date.now;
-  const links = new Map<string, Link>();
 
-  const linkFor = (teamId: string): Link => {
-    let link = links.get(teamId);
-    if (!link) {
-      link = {
-        socket: null,
-        starting: false,
-        attempt: 0,
-        reconnect: null,
-        ping: null,
-        stoppedAt: null,
-        releasing: false,
-      };
-      links.set(teamId, link);
-    }
-    return link;
+  const link: Link = {
+    socket: null,
+    starting: false,
+    attempt: 0,
+    reconnect: null,
+    ping: null,
+    stoppedAt: null,
+    releasing: false,
+    heard: new Set(),
   };
+  /** The teams the last answer to "who am I" listed. Empty until one arrives. */
+  let wanted: string[] = [];
 
-  function clearTimers(link: Link): void {
+  function clearTimers(): void {
     if (link.reconnect !== null) cancel(link.reconnect);
     if (link.ping !== null) cancel(link.ping);
     link.reconnect = null;
     link.ping = null;
   }
 
-  function schedule(teamId: string, link: Link, delayMs: number): void {
+  function schedule(delayMs: number): void {
     if (link.stoppedAt !== null || link.reconnect !== null) return;
     link.reconnect = later(() => {
       link.reconnect = null;
-      void start(teamId);
+      void start();
     }, delayMs);
   }
 
-  function keepPinging(teamId: string, link: Link): void {
+  function keepPinging(): void {
     if (link.ping !== null) cancel(link.ping);
     link.ping = later(() => {
       link.ping = null;
@@ -166,12 +181,12 @@ export function createRealtime(deps: RealtimeDeps) {
         } catch {
           return; // the close handler will deal with it
         }
-        keepPinging(teamId, link);
+        keepPinging();
       }
     }, PING_MS);
   }
 
-  function handle(teamId: string, link: Link, raw: unknown): void {
+  function handle(raw: unknown): void {
     if (typeof raw !== 'string') return;
     let parsed: unknown;
     try {
@@ -179,24 +194,35 @@ export function createRealtime(deps: RealtimeDeps) {
     } catch {
       return;
     }
-    const message = ServerMessage.safeParse(parsed);
+    const message = AccountServerMessage.safeParse(parsed);
     // Anything that is not a frame this version knows is ignored, never guessed
     // at: the socket only ever says "pull", and pulling is always safe.
     if (!message.success) return;
     switch (message.data.t) {
       case 'hello':
+        // One frame for every team, each with where it stands. The sequence is
+        // what lets the worker skip a pull it has already made, so a team that
+        // has not moved since this device last read it costs no request at all.
+        link.heard = new Set(message.data.teams.map((team) => team.id));
+        for (const team of message.data.teams) deps.onChanged(team.id, team.seq);
+        return;
       case 'changed':
-        // The sequence is what lets the worker skip a pull it has already made.
-        deps.onChanged(teamId, message.data.seq);
+        deps.onChanged(message.data.teamId, message.data.seq);
         return;
       case 'members':
-        deps.onMembers(teamId);
+        deps.onMembers(message.data.teamId);
         return;
       case 'comments':
-        deps.onComments(teamId, message.data.noteId);
+        deps.onComments(message.data.teamId, message.data.noteId);
         return;
       case 'mentioned':
         deps.onMentioned();
+        return;
+      case 'left':
+        // One team, not the connection. The socket keeps the rest, so there is
+        // nothing to reconnect and nothing to stand down from.
+        link.heard.delete(message.data.teamId);
+        deps.onLeft(message.data.teamId, message.data.reason);
         return;
       case 'revoked':
         if (message.data.reason === 'expired') {
@@ -207,18 +233,20 @@ export function createRealtime(deps: RealtimeDeps) {
           link.releasing = true;
         } else {
           link.stoppedAt = now();
-          deps.onRevoked(teamId, message.data.reason);
+          deps.onRevoked(message.data.reason);
         }
     }
   }
 
-  async function start(teamId: string): Promise<void> {
-    const link = linkFor(teamId);
+  async function start(): Promise<void> {
     if (link.stoppedAt !== null || link.starting || link.socket) return;
+    // Nothing to listen for yet: the server refuses a ticket for an account
+    // with no team it can hear, and asking for one would be a request a second.
+    if (wanted.length === 0) return;
     link.starting = true;
     let socket: SocketLike;
     try {
-      const ticket = await deps.api.run('realtime.ticket', { teamId });
+      const ticket = await deps.api.run('realtime.accountTicket', {});
       const url = checkedSocketUrl(ticket.url, deps.config.apiOrigin);
       // A URL that is not this build's own API is not connected to, and not
       // retried either: nothing about waiting will make it ours.
@@ -229,11 +257,11 @@ export function createRealtime(deps: RealtimeDeps) {
       // Signing out (or losing access) while the ticket was in flight: there is
       // nothing to connect for any more, and an opened socket would be left
       // behind with nobody holding it.
-      if (link.stoppedAt !== null || !links.has(teamId)) return;
+      if (link.stoppedAt !== null) return;
       socket = deps.open(url);
     } catch {
       link.attempt += 1;
-      schedule(teamId, link, backoffMs(link.attempt, deps.random));
+      schedule(backoffMs(link.attempt, deps.random));
       return;
     } finally {
       link.starting = false;
@@ -242,70 +270,89 @@ export function createRealtime(deps: RealtimeDeps) {
     link.socket = socket;
     socket.addEventListener('open', () => {
       link.attempt = 0;
-      keepPinging(teamId, link);
+      keepPinging();
       // What was missed while the socket was down is in the `hello` the server
-      // sends the moment it accepts this socket: it carries the team's current
+      // sends the moment it accepts this socket: it carries every team's current
       // sequence, which is the one thing that says whether a pull is needed.
-      // Pulling here as well would ask for the same changes a second time.
+      // Pulling here as well would ask for the same changes a second time. The
+      // mention inbox has no such sequence, so it is read once on connect.
       deps.onMentioned();
     });
-    socket.addEventListener('message', (event) => handle(teamId, link, event.data));
+    socket.addEventListener('message', (event) => handle(event.data));
     socket.addEventListener('error', () => {
       /* a close always follows; nothing to do here */
     });
     socket.addEventListener('close', (event) => {
       link.socket = null;
-      clearTimers(link);
+      link.heard = new Set();
+      clearTimers();
       if (link.stoppedAt !== null) return;
+      if (link.releasing) {
+        link.releasing = false;
+        link.attempt = 0;
+        schedule(RELEASE_DELAY_MS);
+        return;
+      }
       // 4003 is the server ending this connection's authorization. It always
       // follows a `revoked` frame, which has already said which of the two this
       // is: a lease that ran out, or access that ended.
-      if (event.code === CLOSE_REVOKED) {
-        if (!link.releasing) return;
-        link.releasing = false;
-        schedule(teamId, link, RELEASE_DELAY_MS);
-        return;
-      }
+      if (event.code === CLOSE_REVOKED) return;
       link.attempt += 1;
-      schedule(teamId, link, backoffMs(link.attempt, deps.random));
+      schedule(backoffMs(link.attempt, deps.random));
     });
   }
 
-  function stop(teamId: string): void {
-    const link = links.get(teamId);
-    if (!link) return;
+  function stop(): void {
     link.stoppedAt = now();
-    clearTimers(link);
+    clearTimers();
     link.socket?.close(1000, 'done');
     link.socket = null;
-    links.delete(teamId);
+    link.heard = new Set();
+    link.releasing = false;
+    wanted = [];
   }
 
   return {
     /**
-     * Opens (or keeps) a socket for each of these teams, and closes the rest. A
-     * team the server cut off is left alone for a while and then tried again,
-     * so access coming back does not wait for the browser to restart the worker.
+     * The teams this account is in, as the last answer to "who am I" listed
+     * them.
+     *
+     * With one socket there is nothing to open or close per team: the server
+     * decides what a connection hears when it issues its ticket. So this list
+     * does two things. It opens the socket if there is not one. And if a team
+     * has turned up that the open socket was never given, it renews the socket
+     * at once rather than waiting up to fifteen minutes for the lease to
+     * rotate — a team joined on another device would otherwise be silent for
+     * that long.
+     *
+     * An account with nothing to hear holds no socket: the server refuses a
+     * ticket for one, and a reader whose teams have all gone read-only is in
+     * exactly that position.
      */
     async follow(teamIds: readonly string[]): Promise<void> {
-      for (const teamId of [...links.keys()]) {
-        if (!teamIds.includes(teamId)) stop(teamId);
+      wanted = [...teamIds];
+      if (wanted.length === 0) {
+        stop();
+        return;
       }
-      for (const teamId of teamIds) {
-        const link = links.get(teamId);
-        if (link?.stoppedAt !== null && link?.stoppedAt !== undefined) {
-          if (now() - link.stoppedAt >= COOLOFF_MS) link.stoppedAt = null;
-        }
+      if (link.stoppedAt !== null && now() - link.stoppedAt >= COOLOFF_MS) {
+        link.stoppedAt = null;
       }
-      await Promise.all(teamIds.map((teamId) => start(teamId)));
+      if (link.socket) {
+        if (wanted.every((teamId) => link.heard.has(teamId))) return;
+        // A team this socket was not authorized for. Renewing is one request,
+        // and it is the only way the server will grant it.
+        link.releasing = true;
+        link.socket.close(1000, 'renew');
+        return;
+      }
+      await start();
     },
     stop,
-    stopAll(): void {
-      for (const teamId of [...links.keys()]) stop(teamId);
-    },
-    /** Which teams currently hold an open socket — for tests and diagnostics. */
+    stopAll: stop,
+    /** Which teams the open socket is authorized to hear — tests and diagnostics. */
     connected(): string[] {
-      return [...links.entries()].filter(([, link]) => !!link.socket).map(([teamId]) => teamId);
+      return link.socket ? [...link.heard] : [];
     },
   };
 }

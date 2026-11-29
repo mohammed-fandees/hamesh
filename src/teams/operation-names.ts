@@ -35,6 +35,7 @@ export const OPERATION_NAMES = [
   'comments.delete',
   'mentions.list',
   'realtime.ticket',
+  'realtime.accountTicket',
   'billing.plans',
   'billing.payments',
   'billing.submit',

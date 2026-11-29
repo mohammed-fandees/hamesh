@@ -60,6 +60,7 @@ describe('the operation table', () => {
     'comments.delete': { teamId: TEAM, commentId: COMMENT },
     'mentions.list': {},
     'realtime.ticket': { teamId: TEAM },
+    'realtime.accountTicket': {},
     'billing.plans': {},
     'billing.payments': {},
     'billing.submit': {
