@@ -268,7 +268,7 @@ describe('the operation table', () => {
       expiresAt: 2,
       expired: false,
     };
-    const link = `https://hamesh.app/join#${'a'.repeat(43)}`;
+    const link = `https://hamesh.fandees.tech/join#${'a'.repeat(43)}`;
     // A server that sends no email yet answers without the field.
     expect(create.result.safeParse({ invitation, link }).success).toBe(true);
     expect(create.result.safeParse({ invitation, link, email: { status: 'sent' } }).success).toBe(

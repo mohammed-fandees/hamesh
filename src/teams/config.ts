@@ -12,7 +12,7 @@
  * optional permissions in the manifest, no network code reachable.
  */
 export interface TeamsConfig {
-  /** Origin of the Teams API, e.g. `https://api.hamesh.app` — no path. */
+  /** Origin of the Teams API, e.g. `https://api.hamesh.fandees.tech` — no path. */
   apiOrigin: string;
   /** Google OAuth client id used for "Sign in with Google". */
   googleClientId: string;
