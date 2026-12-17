@@ -25,6 +25,19 @@ export interface ReleaseNoteItem {
   ar: string;
 }
 
+/** A link a release line ends with. Always an address on Hamesh's own GitHub: what a reader is sent
+ *  to is data in this file, never built from anything they typed. */
+export interface ReleaseNoteLink {
+  href: string;
+  en: string;
+  ar: string;
+}
+
+/** A line of a release: its words, and optionally one link after them. */
+export interface ReleaseNoteEntry extends ReleaseNoteItem {
+  link?: ReleaseNoteLink;
+}
+
 export interface ReleaseNote {
   /** MAJOR.MINOR.PATCH, matching the tag and the manifest. */
   version: string;
@@ -32,10 +45,45 @@ export interface ReleaseNote {
   date: string;
   /** A few words naming the release, shown beside the version number. */
   title: ReleaseNoteItem;
-  items: ReleaseNoteItem[];
+  items: ReleaseNoteEntry[];
 }
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {
+    version: '2.4.1',
+    date: '2026-12-17',
+    title: {
+      en: 'Fixes for changing pages, Udemy and fullscreen',
+      ar: 'إصلاحات للصفحات المتغيّرة، وUdemy، والشاشة الكاملة',
+    },
+    items: [
+      {
+        en: 'Improved notes on parts of a page that change in place. When a site shows something else in the same spot, such as another order, card or tab, the note is now much less likely to land on the wrong content. Some sites may still get it wrong.',
+        ar: 'تحسين للملاحظات على أجزاء الصفحة التي يتغيّر محتواها في مكانه. حين يعرض الموقع شيئًا آخر في المكان نفسه، كطلب أو بطاقة أو تبويب آخر، صار احتمال وقوع الملاحظة على المحتوى الخطأ أقل بكثير. وقد تبقى بعض المواقع تخطئ.',
+      },
+      {
+        en: "Fixed video notes not showing on Udemy's timeline.",
+        ar: 'إصلاح عدم ظهور ملاحظات الفيديو على الخط الزمني في Udemy.',
+      },
+      {
+        en: 'Fixed the note box not opening, and markers disappearing, when a video is in fullscreen.',
+        ar: 'إصلاح عدم فتح صندوق الملاحظة، واختفاء العلامات، حين يكون الفيديو في الشاشة الكاملة.',
+      },
+      {
+        en: "Video notes you wrote on Udemy before this update won't reattach to the video. New ones will.",
+        ar: 'ملاحظات الفيديو التي كتبتها على Udemy قبل هذا التحديث لن ترتبط بالفيديو، أما الجديدة فسترتبط.',
+      },
+      {
+        en: 'If you hit the same problem on another video player, please open a ticket as soon as you can, so we can fix it.',
+        ar: 'إن واجهت المشكلة نفسها على مشغّل فيديو آخر، فسارع بفتح تذكرة بها لنُصلحها.',
+        link: {
+          href: 'https://github.com/mohammed-fandees/hamesh/issues/new?template=bug_report.yml',
+          en: 'Open a new ticket',
+          ar: 'افتح تذكرة جديدة',
+        },
+      },
+    ],
+  },
   {
     version: '2.4.0',
     date: '2026-11-29',
@@ -464,7 +512,10 @@ export function getLatestReleaseVersion(): string {
 }
 
 /** Picks one language out of a bilingual entry. */
-export function localizeReleaseNote(item: ReleaseNoteItem, lang: SupportedLanguage): string {
+export function localizeReleaseNote(
+  item: { en: string; ar: string },
+  lang: SupportedLanguage,
+): string {
   return lang === 'ar' ? item.ar : item.en;
 }
 
