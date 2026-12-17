@@ -1,5 +1,6 @@
 import type { ElementAnchor, Note } from './note';
 import { elementAtPoint } from '@/utils/dom';
+import { normalizeText, stillTheSameElement } from './anchor-identity';
 
 export enum ResolutionQuality {
   Exact = 'exact',
@@ -12,15 +13,9 @@ export interface ResolutionResult {
   quality: ResolutionQuality;
   element: Element | null;
   note: Note;
-}
-
-function normalizeText(text: string): string {
-  return text
-    .replace(/\s+/g, ' ')
-    .replace(/[^\w\s]/g, '')
-    .trim()
-    .toLowerCase()
-    .slice(0, 100);
+  /** The note's place is on the page but holds other content right now: an app showing another
+   *  record in the same slot. Unresolved, yet not a page that lost the note's place. */
+  slotTaken?: boolean;
 }
 
 function querySelectorSafe(selector: string): Element | null {
@@ -149,10 +144,14 @@ export function resolveAnchor(note: Note): ResolutionResult {
   }
   const anchor = note.anchor;
 
+  let slotNowHoldsSomethingElse = false;
   if (anchor.primarySelector) {
     const bySelector = querySelectorSafe(anchor.primarySelector);
     if (bySelector) {
-      return { quality: ResolutionQuality.Exact, element: bySelector, note };
+      if (stillTheSameElement(bySelector, anchor.signals)) {
+        return { quality: ResolutionQuality.Exact, element: bySelector, note };
+      }
+      slotNowHoldsSomethingElse = true;
     }
   }
 
@@ -165,7 +164,7 @@ export function resolveAnchor(note: Note): ResolutionResult {
     const tagElements = querySelectorAllSafe(anchor.signals.tagName);
     if (tagElements.length > 0) {
       const unique = findUniqueBySignals(anchor, tagElements);
-      if (unique) {
+      if (unique && stillTheSameElement(unique, anchor.signals)) {
         return { quality: ResolutionQuality.Probable, element: unique, note };
       }
 
@@ -174,12 +173,17 @@ export function resolveAnchor(note: Note): ResolutionResult {
         if (classNames.length > 0) {
           const selector = classNames.map((c) => `.${CSS.escape(c)}`).join('');
           const byClass = querySelectorAllSafe(selector);
-          if (byClass.length === 1) {
+          if (byClass.length === 1 && stillTheSameElement(byClass[0], anchor.signals)) {
             return { quality: ResolutionQuality.Probable, element: byClass[0], note };
           }
         }
       }
     }
+  }
+
+  // Guessing from the old x/y would put the note on the new content, which is the mistake.
+  if (slotNowHoldsSomethingElse) {
+    return { quality: ResolutionQuality.Unresolved, element: null, note, slotTaken: true };
   }
 
   const pos = anchor.fallbackDocumentPosition;
