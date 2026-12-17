@@ -6,6 +6,36 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.4.1] — 2026-12-17
+
+### Fixed
+
+- **An element note stayed on whatever a re-rendered slot now showed.** In an app that reuses one
+  slot for another record (a list row, a detail panel, a tab), the positional selector kept
+  matching and the note stayed on the new content. A selector hit is now trusted only while the
+  element still reads like the signals captured with the note: tag, `aria-label`, `href` / `src` /
+  `alt`, non-state `data-*`, and the text snippet (short text must match, longer text gets some
+  slack). A slot that holds other content is `Unresolved`, never guessed back with the old x/y,
+  and the lost-place check counts it as found, as before. The page observer now sees in-place text
+  and attribute changes. Text comparison is Unicode-aware; the old one stripped every Arabic
+  letter. An improvement, not a full fix: a counter that changes ("3 likes" to "4 likes") loses the
+  note's place, and an image with no `src` / `alt` difference between states is still not told
+  apart. A richer fingerprint needs an anchor field and a `V2` contract.
+- **Video notes on Udemy.** Udemy draws its own player over the video, so the bare-video rail sat
+  under its control bar and the markers hid whenever the pointer was on it. A Udemy adapter places
+  markers on the player's own seek bar and follows its control bar fading, for the lecture player
+  (`shaka-video-player`) and the course-page preview. The video id is the lecture id from the
+  address: the video's own source is a blob that changes on every load. Notes written on Udemy
+  before this were stored under the generic player with a blob id and do not reattach.
+- **Video notes in fullscreen.** A fullscreen player draws only itself, so Hamesh's layer, the note
+  box included, vanished. While something is fullscreen the host moves inside it and returns to
+  `body` on exit. A bare `<video>` fullscreened by the page cannot hold it.
+
+### Changed
+
+- What's New can end a line with a link (always to Hamesh's own GitHub). 2.4.1 uses it to ask for a
+  ticket when the same problem shows on another video player.
+
 ## [2.4.0] — 2026-11-29
 
 A Teams-build release: everything here is behind `WXT_TEAMS_API_ORIGIN`, so the store package's

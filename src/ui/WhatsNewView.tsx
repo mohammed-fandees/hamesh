@@ -125,6 +125,19 @@ function ReleaseEntry({
         {release.items.map((item, i) => (
           <li key={i} className="hm-whats-new__item hm-serif">
             {localizeReleaseNote(item, lang)}
+            {item.link && (
+              <>
+                {' '}
+                <a
+                  className="hm-whats-new__link"
+                  href={item.link.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {localizeReleaseNote(item.link, lang)}
+                </a>
+              </>
+            )}
           </li>
         ))}
       </ul>

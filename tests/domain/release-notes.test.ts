@@ -64,6 +64,17 @@ describe('release notes data', () => {
     }
   });
 
+  it("sends a link only to Hamesh's own GitHub, in both languages", () => {
+    for (const release of RELEASE_NOTES) {
+      for (const item of release.items) {
+        if (!item.link) continue;
+        expect(item.link.href).toMatch(/^https:\/\/github\.com\/mohammed-fandees\/hamesh\//);
+        expect(item.link.en.trim()).not.toBe('');
+        expect(item.link.ar).toMatch(/[؀-ۿ]/);
+      }
+    }
+  });
+
   it('covers every version the changelog documents', () => {
     // The changelog is for maintainers and What's New is for users, but a
     // released version missing from the page means someone updated and was
@@ -97,6 +108,7 @@ describe('releasesSince', () => {
   it('returns only what came after the given version', () => {
     const versions = releasesSince('1.1.0').map((r) => r.version);
     expect(versions).toEqual([
+      '2.4.1',
       '2.4.0',
       '2.3.2',
       '2.3.1',

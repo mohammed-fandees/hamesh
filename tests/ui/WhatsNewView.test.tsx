@@ -52,6 +52,24 @@ describe('WhatsNewView', () => {
     expect(screen.queryByText(newest.items[0].en)).toBeNull();
   });
 
+  it('draws a line’s link after its words, opening in a new tab', () => {
+    renderView();
+    const link = screen.getByRole('link', { name: 'Open a new ticket' });
+    expect(link).toHaveAttribute(
+      'href',
+      'https://github.com/mohammed-fandees/hamesh/issues/new?template=bug_report.yml',
+    );
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', expect.stringContaining('noopener'));
+    expect(link.closest('li')).toHaveTextContent('please open a ticket');
+  });
+
+  it('labels that link in Arabic when the interface is Arabic', () => {
+    renderView({ strings: getStrings('ar'), lang: 'ar' });
+    expect(screen.getByRole('link', { name: 'افتح تذكرة جديدة' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open a new ticket' })).toBeNull();
+  });
+
   it('marks the version actually installed, not simply the newest listed', () => {
     renderView({ currentVersion: oldest.version });
     const badge = document.querySelector('.hm-whats-new__badge--installed');
