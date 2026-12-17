@@ -26,9 +26,9 @@ describe('video adapter registry', () => {
     });
   });
 
-  it('lists youtube, then custom-timeline, then html5 (priority — first match wins)', () => {
+  it('lists youtube, udemy, custom-timeline, then html5 (priority — first match wins)', () => {
     const ids = getVideoAdapters().map((a) => a.id);
-    expect(ids).toEqual(['youtube', 'custom-timeline', 'html5']);
+    expect(ids).toEqual(['youtube', 'udemy', 'custom-timeline', 'html5']);
   });
 
   it('returns null when no adapter matches', () => {
