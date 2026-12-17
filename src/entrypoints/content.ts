@@ -10,6 +10,7 @@ import { createFoldersRepository } from '@/storage/folders-repository';
 import { createAnchorHealthRepository } from '@/storage/anchor-health-repository';
 import { generatePageKey } from '@/domain/page-key';
 import { HameshApp } from '@/content/HameshApp';
+import { followFullscreen } from '@/content/fullscreen-host';
 import { resolveLang } from '@/ui/i18n';
 import { matchesShortcut } from '@/domain/shortcut';
 import { createTeamNotesSource } from '@/teams/page-notes';
@@ -113,6 +114,7 @@ export default defineContentScript({
     });
 
     ui.mount();
+    followFullscreen(ui.shadowHost);
 
     // Deterministic activation hooks for E2E automation. Dispatching a custom
     // DOM event is far more reliable in headless Chrome than simulating the

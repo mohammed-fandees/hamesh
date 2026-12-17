@@ -867,6 +867,8 @@ export function HameshApp({
     if (container) {
       observer.observe(container, {
         attributes: true,
+        // Some players fade their chrome by a class deep inside the container (Udemy's control bar).
+        subtree: true,
         attributeFilter: ['class', 'data-hamesh-controls'],
       });
     }
