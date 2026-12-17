@@ -36,6 +36,19 @@ describe('anchorOutcomes', () => {
       '<section id="here"><p>Civilisation is man, soil and time, joined by an idea.</p></section>';
   });
 
+  it('does not count a place that holds other content as lost', () => {
+    document.body.innerHTML = '<section id="here"><p>Invoice 77 overdue</p></section>';
+    const held: Anchor = {
+      primarySelector: 'section',
+      signals: { tagName: 'section', textSnippet: 'Order 1042 shipped to Cairo' },
+      fallbackDocumentPosition: { x: 5, y: 5 },
+    };
+    const gone: Anchor = { ...held, primarySelector: 'aside' };
+    const outcomes = anchorOutcomes([note('held', held), note('gone', gone)], true);
+    expect(outcomes.get('held')).toBe('found');
+    expect(outcomes.get('gone')).toBe('missed');
+  });
+
   it('finds an element by its own signals and misses one that only falls back to x/y', () => {
     document.elementFromPoint = () => document.querySelector('p');
     const outcomes = anchorOutcomes(

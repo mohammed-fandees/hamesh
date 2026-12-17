@@ -64,7 +64,7 @@ describe('resolveAnchor', () => {
   });
 
   it('returns Exact when primarySelector matches', async () => {
-    const el = {} as Element;
+    const el = { tagName: 'DIV', textContent: '', getAttribute: () => null } as unknown as Element;
     mockDoc.querySelector.mockReturnValue(el);
 
     const note = makeMockNote({ anchor: makeAnchor({ primarySelector: '#my-id' }) });
