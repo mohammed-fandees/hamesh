@@ -1,5 +1,6 @@
 import type { VideoPlayerAdapter } from './types';
 import { youtubeAdapter } from './youtube';
+import { udemyAdapter } from './udemy';
 import { customTimelineAdapter } from './custom-timeline';
 import { html5GenericAdapter } from './html5-generic';
 
@@ -11,7 +12,12 @@ import { html5GenericAdapter } from './html5-generic';
  *  has explicitly opted in via `data-hamesh-*`, so it takes precedence over
  *  the bare-`<video>` fallback without ever shadowing a normal page. Adding a
  *  new site is adding an adapter here, nothing else. */
-const adapters: VideoPlayerAdapter[] = [youtubeAdapter, customTimelineAdapter, html5GenericAdapter];
+const adapters: VideoPlayerAdapter[] = [
+  youtubeAdapter,
+  udemyAdapter,
+  customTimelineAdapter,
+  html5GenericAdapter,
+];
 
 export function getVideoAdapters(): VideoPlayerAdapter[] {
   return adapters;

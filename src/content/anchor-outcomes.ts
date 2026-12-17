@@ -34,7 +34,8 @@ export function anchorOutcomes(
     if (note.anchor.type === 'text') {
       textRequests.push({ id: note.id, anchor: note.anchor });
     } else {
-      outcomes.set(note.id, elementFound(resolveAnchor(note).quality) ? 'found' : 'missed');
+      const result = resolveAnchor(note);
+      outcomes.set(note.id, elementFound(result.quality) || result.slotTaken ? 'found' : 'missed');
     }
   }
   if (textRequests.length > 0) {

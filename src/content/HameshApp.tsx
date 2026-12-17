@@ -89,6 +89,15 @@ import { usePreferences } from '@/ui/hooks/usePreferences';
 import { useFolders } from '@/ui/hooks/useFolders';
 import { useNoteMutations } from '@/ui/hooks/useNoteMutations';
 
+const SIGNAL_ATTRIBUTES = new Set(['id', 'href', 'src', 'alt', 'role', 'aria-label']);
+
+/** An attribute can't be filtered by a prefix, so every change arrives and `data-*` is sorted here. */
+function mattersToNotes(record: MutationRecord): boolean {
+  if (record.type !== 'attributes') return true;
+  const name = record.attributeName ?? '';
+  return name.startsWith('data-') || SIGNAL_ATTRIBUTES.has(name);
+}
+
 interface Resolved {
   note: Note;
   element: Element | null;
@@ -790,7 +799,11 @@ export function HameshApp({
   // already existing on the page.
   useEffect(() => {
     let timer = 0;
-    const observer = new MutationObserver(() => {
+    const hasElementNotes = notes.some(
+      (n) => n.anchor.type !== 'video' && n.anchor.type !== 'text',
+    );
+    const observer = new MutationObserver((records) => {
+      if (!records.some(mattersToNotes)) return;
       clearTimeout(timer);
       timer = window.setTimeout(() => {
         resolveAll(notes);
@@ -799,7 +812,13 @@ export function HameshApp({
         refreshVideoMatch();
       }, 400);
     });
-    observer.observe(document.body, { childList: true, subtree: true });
+    // An app re-rendering a slot with other data rewrites text and attributes in place, with no
+    // node added or removed; an element note must notice that to let go of, or find, its element.
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      ...(hasElementNotes && { characterData: true, attributes: true }),
+    });
     return () => {
       clearTimeout(timer);
       observer.disconnect();
@@ -848,6 +867,8 @@ export function HameshApp({
     if (container) {
       observer.observe(container, {
         attributes: true,
+        // Some players fade their chrome by a class deep inside the container (Udemy's control bar).
+        subtree: true,
         attributeFilter: ['class', 'data-hamesh-controls'],
       });
     }

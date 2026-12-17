@@ -827,6 +827,11 @@
   line-height: var(--hm-lh-prose);
   color: var(--hm-ink);
 }
+.hm-whats-new__link {
+  color: var(--hm-accent-strong);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
 .hm-whats-new__item::before {
   content: '';
   position: absolute;

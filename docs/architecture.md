@@ -285,6 +285,13 @@ Multi-signal, deterministic, priority-ordered (`resolveAnchor`):
 | 6 Fallback | document position                       | `elementFromPoint`          |
 | —          | none                                    | Unresolved                  |
 
+A selector hit is only trusted while the element still reads like it did when the
+note was written (`stillTheSameElement`, `anchor-identity.ts`): tag, id / test id,
+`aria-label`, `href` / `src` / `alt`, non-state `data-*`, and the text snippet. An
+app that re-renders the same slot with other data fails that check, and the note
+is then `Unresolved` rather than guessed back onto the new content. An element
+with an id, test id or data key is told apart by that and may change its label.
+
 Text anchors have their own, deliberately stricter resolver — see "Contextual
 text notes" below. It never returns `Fallback`: there is no equivalent of
 "probably about here" for a run of text.
